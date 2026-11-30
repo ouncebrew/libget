@@ -169,6 +169,14 @@ public:
 		return userDeletion;
 	}
 
+	[[nodiscard]] bool isUndeletable() const {
+		return undeletable;
+	}
+
+	[[nodiscard]] bool isAlwaysInstalled() const {
+		return alwaysInstalled;
+	}
+
 	[[nodiscard]] std::shared_ptr<Repo> getRepo() const {
 		return mRepo;
 	}
@@ -186,6 +194,8 @@ public:
 	std::string path; // install path for non-zip direct downloads (e.g. sdmc:/switch/)
 	std::vector<std::string> requiredDeletion; // paths always removed on uninstall (sdmc:/...)
 	std::vector<std::string> userDeletion; // user data paths, removed only with consent
+	bool undeletable = false; // the repository forbids removing this package
+	bool alwaysInstalled = false; // the repository wants this treated as installed
 private:
 	// Package attributes
 	std::string pkg_name;

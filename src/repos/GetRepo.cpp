@@ -136,6 +136,12 @@ std::vector<std::unique_ptr<Package>> GetRepo::loadPackages()
 				if (v.IsString())
 					package->userDeletion.push_back(v.GetString());
 		}
+		// Repository-managed install guards. Deliberately read from repo.json
+		// only: a per-release package.json must never grant itself these.
+		if (cur.HasMember("undeletable") && cur["undeletable"].IsBool())
+			package->undeletable = cur["undeletable"].GetBool();
+		if (cur.HasMember("alwaysInstalled") && cur["alwaysInstalled"].IsBool())
+			package->alwaysInstalled = cur["alwaysInstalled"].GetBool();
 		// hpak direct-download packages: pull per-release metadata when the
 		// repo entry doesn't carry the full set (skipped otherwise to save
 		// rate limits). Keeps version/title/etc. current for status checks.
