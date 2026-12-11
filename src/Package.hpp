@@ -57,7 +57,7 @@ public:
 	bool remove(std::string_view pkg_path);
 	[[nodiscard]] const char* statusString() const;
 	void updateStatus(const std::string& pkg_path);
-	
+
 	// check if a partial download exists for this package, return percentage
 	[[nodiscard]] int hasPartialDownload(std::string_view tmp_path) const;
 	[[nodiscard]] long getPartialDownloadSize(std::string_view tmp_path) const;
@@ -169,6 +169,18 @@ public:
 		return userDeletion;
 	}
 
+	// Platforms this package runs on.
+	// If none are listed the package is Switch 2 only to maintain compat with
+	// pre-Switch 1 support apps.
+	[[nodiscard]] bool supportsPlatform(const std::string& platform) const {
+		if (platforms.empty())
+			return platform == "switch2";
+		for (auto& p : platforms)
+			if (p == platform)
+				return true;
+		return false;
+	}
+
 	[[nodiscard]] bool isUndeletable() const {
 		return undeletable;
 	}
@@ -191,9 +203,11 @@ public:
 	std::string url;
 	std::string file; // direct download filename (e.g. dusklight.nro)
 	std::string directUrl; // direct download base URL
+	std::string installAs; // filename to save a non-zip direct download as
 	std::string path; // install path for non-zip direct downloads (e.g. sdmc:/switch/)
 	std::vector<std::string> requiredDeletion; // paths always removed on uninstall (sdmc:/...)
 	std::vector<std::string> userDeletion; // user data paths, removed only with consent
+	std::vector<std::string> platforms; // repo.json "platforms"
 	bool undeletable = false; // the repository forbids removing this package
 	bool alwaysInstalled = false; // the repository wants this treated as installed
 private:

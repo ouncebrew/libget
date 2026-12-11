@@ -116,14 +116,30 @@ std::vector<std::unique_ptr<Package>> GetRepo::loadPackages()
 			package->url = cur["url"].GetString();
 			package->sourceUrl = package->url;
 		}
-		if (cur.HasMember("file") && cur["file"].IsString())
-			package->file = cur["file"].GetString();
-		if (cur.HasMember("direct_url") && cur["direct_url"].IsString())
-			package->directUrl = cur["direct_url"].GetString();
-		else if (!package->file.empty())
+		// "variants" contains per-platform overrides of the fields below for
+		// apps that support both S1 and S2.
+		const Value* variant = nullptr;
+		if (cur.HasMember("variants") && cur["variants"].IsObject())
+		{
+			auto vit = cur["variants"].FindMember(libget_platform.c_str());
+			if (vit != cur["variants"].MemberEnd() && vit->value.IsObject())
+				variant = &vit->value;
+		}
+		auto pickString = [&](const char* key) -> std::string {
+			if (variant && variant->HasMember(key) && (*variant)[key].IsString())
+				return (*variant)[key].GetString();
+			if (cur.HasMember(key) && cur[key].IsString())
+				return cur[key].GetString();
+			return "";
+		};
+		package->file = pickString("file");
+		package->installAs = pickString("installAs");
+		package->path = pickString("path");
+		package->directUrl = pickString("direct_url");
+		if (package->directUrl.empty() && !package->file.empty())
 			package->directUrl = package->url;
-		if (cur.HasMember("path") && cur["path"].IsString())
-			package->path = cur["path"].GetString();
+		if (variant && variant->HasMember("version") && (*variant)["version"].IsString())
+			package->version = (*variant)["version"].GetString();
 		if (cur.HasMember("requiredDeletion") && cur["requiredDeletion"].IsArray())
 		{
 			for (auto& v : cur["requiredDeletion"].GetArray())
@@ -135,6 +151,17 @@ std::vector<std::unique_ptr<Package>> GetRepo::loadPackages()
 			for (auto& v : cur["userDeletion"].GetArray())
 				if (v.IsString())
 					package->userDeletion.push_back(v.GetString());
+		}
+		if (cur.HasMember("platforms") && cur["platforms"].IsArray())
+		{
+			for (auto& v : cur["platforms"].GetArray())
+				if (v.IsString())
+					package->platforms.push_back(v.GetString());
+		}
+		else if (cur.HasMember("variants") && cur["variants"].IsObject())
+		{
+			for (auto it = cur["variants"].MemberBegin(); it != cur["variants"].MemberEnd(); ++it)
+				package->platforms.push_back(it->name.GetString());
 		}
 		// Repository-managed install guards. Deliberately read from repo.json
 		// only: a per-release package.json must never grant itself these.
@@ -262,6 +289,13 @@ std::vector<std::unique_ptr<Package>> GetRepo::loadPackages()
 			package->extracted_size += cur["extracted"].GetInt() * 1000;
 		if (cur.HasMember("filesize"))
 			package->download_size += cur["filesize"].GetInt() * 1000; // ibid
+		if (variant)
+		{
+			if (variant->HasMember("extracted") && (*variant)["extracted"].IsInt())
+				package->extracted_size = (*variant)["extracted"].GetInt() * 1000;
+			if (variant->HasMember("filesize") && (*variant)["filesize"].IsInt())
+				package->download_size = (*variant)["filesize"].GetInt() * 1000;
+		}
 
 		if (cur.HasMember("category"))
 			package->category = cur["category"].GetString();
@@ -296,6 +330,40 @@ std::vector<std::unique_ptr<Package>> GetRepo::loadPackages()
 					if (it->value.IsString())
 						versionConstraint = it->value.GetString();
 					package->dependencies.push_back({it->name.GetString(), versionConstraint});
+				}
+			}
+		}
+
+		// Variant dependencies are additive to shared dependencies
+		if (variant)
+		{
+			const Value* vdeps = nullptr;
+			if (variant->HasMember("dependencies"))
+				vdeps = &(*variant)["dependencies"];
+			else if (variant->HasMember("depends"))
+				vdeps = &(*variant)["depends"];
+			if (vdeps != nullptr)
+			{
+				auto addDep = [&](const std::string& depName, const std::string& constraint) {
+					for (auto& d : package->dependencies)
+						if (d.name == depName)
+						{
+							d.version = constraint;
+							return;
+						}
+					package->dependencies.push_back({depName, constraint});
+				};
+				if (vdeps->IsArray())
+				{
+					for (SizeType j = 0; j < vdeps->Size(); j++)
+						if ((*vdeps)[j].IsString())
+							addDep((*vdeps)[j].GetString(), "*");
+				}
+				else if (vdeps->IsObject())
+				{
+					for (auto it = vdeps->MemberBegin(); it != vdeps->MemberEnd(); ++it)
+						if (it->name.IsString())
+							addDep(it->name.GetString(), it->value.IsString() ? it->value.GetString() : "*");
 				}
 			}
 		}
